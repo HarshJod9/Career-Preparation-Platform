@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BrainCircuit, BriefcaseBusiness, Check, ChevronRight, CircleHelp, FileText, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Sparkles, Target, Upload, X } from 'lucide-react'
 import { roles } from './resumeAnalysis.js'
-import { apiRequest, authenticate, clearAccessToken, uploadResume } from './api.js'
+import { apiRequest, apiStream, authenticate, clearAccessToken, uploadResume } from './api.js'
 
 const navItems = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -167,13 +167,17 @@ function Dashboard({ user, onLogout }) {
     const question = assistantQuestion.trim()
     if (!question || assistantBusy) return
     setAssistantMessages(messages => [...messages, { role: 'user', text: question }])
+    setAssistantMessages(messages => [...messages, { role: 'assistant', text: '', sources: [] }])
     setAssistantQuestion('')
     setAssistantBusy(true)
     try {
-      const result = await apiRequest('/api/assistant/ask', { method: 'POST', body: JSON.stringify({ question }) })
-      setAssistantMessages(messages => [...messages, { role: 'assistant', text: result.answer, sources: result.sources || [] }])
+      await apiStream('/api/assistant/ask', { method: 'POST', body: JSON.stringify({ question }) }, event => {
+        if (event.type === 'sources') setAssistantMessages(messages => messages.map((message, index) => index === messages.length - 1 ? { ...message, sources: event.sources || [] } : message))
+        if (event.type === 'delta') setAssistantMessages(messages => messages.map((message, index) => index === messages.length - 1 ? { ...message, text: message.text + event.text } : message))
+        if (event.type === 'error') setAssistantMessages(messages => messages.map((message, index) => index === messages.length - 1 ? { ...message, text: event.message } : message))
+      })
     } catch (error) {
-      setAssistantMessages(messages => [...messages, { role: 'assistant', text: error.message || 'The assistant could not answer. Please try again.' }])
+      setAssistantMessages(messages => messages.map((message, index) => index === messages.length - 1 ? { ...message, text: message.text || error.message || 'The assistant could not answer. Please try again.' } : message))
     } finally { setAssistantBusy(false) }
   }
 

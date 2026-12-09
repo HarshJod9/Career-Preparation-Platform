@@ -17,11 +17,11 @@ Requirements: Node.js/npm and Docker Desktop with Docker Compose.
 2. In a second terminal, download the two local AI models once:
 
    ```powershell
-   docker compose exec ollama ollama pull llama3.2:3b
+   docker compose exec ollama ollama pull llama3.2:1b
    docker compose exec ollama ollama pull nomic-embed-text
    ```
 
-   The model files are kept in a Docker volume for future runs. The chat model is about 2 GB and the embedding model about 274 MB.
+   The model files are kept in a Docker volume for future runs. The chat model is about 1.3 GB and the embedding model about 274 MB.
 
 3. In a third terminal, install and start the frontend:
 
@@ -49,7 +49,7 @@ For a live presentation, use a sample resume without personal or confidential in
 
 ### Local AI models
 
-Compose starts a local Ollama container and stores downloaded models in `careerai-ollama`. Defaults are `llama3.2:3b` for chat and `nomic-embed-text` for embeddings. To select different Ollama library models, set `RAG_CHAT_MODEL` or `RAG_EMBEDDING_MODEL` in a root `.env` file and pull the matching model with `docker compose exec ollama ollama pull <model-name>`. Local model inference has no per-request API fee. See the [Ollama Windows/Docker quickstart](https://docs.ollama.com/quickstart), [chat API](https://docs.ollama.com/api/chat), [embedding API](https://docs.ollama.com/api/embed), and the [Llama 3.2 model page](https://ollama.com/library/llama3.2:3b).
+Compose starts a local Ollama container and stores downloaded models in `careerai-ollama`. Defaults are the smaller `llama3.2:1b` chat model and `nomic-embed-text` for embeddings. Assistant text streams into the page as it is generated; both models stay warm for 20 minutes after use, and prompts are kept short to reduce CPU work. To select a different Ollama model, set `RAG_CHAT_MODEL` or `RAG_EMBEDDING_MODEL` in a root `.env` file and pull the matching model with `docker compose exec ollama ollama pull <model-name>`. Local model inference has no per-request API fee. See the [Ollama Windows/Docker quickstart](https://docs.ollama.com/quickstart), [chat API](https://docs.ollama.com/api/chat), [embedding API](https://docs.ollama.com/api/embed), and the [Llama 3.2 1B model page](https://ollama.com/library/llama3.2:1b).
 
 Upload a text-based resume or ask a RAG question to index an already saved resume. The first assistant question creates the shared role-guide embeddings. Vectors are stored as JSON in PostgreSQL and ranked in the API, which is suitable for a small demo dataset, not large-scale vector search.
 

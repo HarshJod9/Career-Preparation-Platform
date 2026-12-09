@@ -33,7 +33,7 @@ services:
       DATABASE_URL: postgresql+psycopg://careerai:${POSTGRES_PASSWORD:-careerai-local-only}@db:5432/careerai
       JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret-before-sharing}
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
-      RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-llama3.2:3b}
+      RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-llama3.2:1b}
       RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-nomic-embed-text}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
     ports:
