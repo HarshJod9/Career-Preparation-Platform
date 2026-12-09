@@ -1,4 +1,15 @@
 services:
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes:
+      - careerai-ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -22,13 +33,16 @@ services:
       DATABASE_URL: postgresql+psycopg://careerai:${POSTGRES_PASSWORD:-careerai-local-only}@db:5432/careerai
       JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret-before-sharing}
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-}
-      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-text-embedding-3-small}
+      RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-llama3.2:3b}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-nomic-embed-text}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+      ollama:
+        condition: service_healthy
 volumes:
   careerai-postgres:
+  careerai-ollama:
