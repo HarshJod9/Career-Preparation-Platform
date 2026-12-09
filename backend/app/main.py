@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel, ConfigDict, Field
 from pypdf import PdfReader
-from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, create_engine, select
+from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, UniqueConstraint, create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
@@ -79,6 +79,17 @@ class InterviewSession(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     turns: Mapped[list[dict]] = mapped_column(JSONB, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
+class RoadmapProgress(Base):
+    __tablename__ = "roadmap_progress"
+    __table_args__ = (UniqueConstraint("user_id", "role", "step_id", name="uq_roadmap_user_role_step"),)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(100), nullable=False)
+    step_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    completed: Mapped[bool] = mapped_column(nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
@@ -382,6 +393,10 @@ class InterviewAnswer(BaseModel):
     answer: str = Field(min_length=10, max_length=5000)
 
 
+class RoadmapStepUpdate(BaseModel):
+    completed: bool
+
+
 def interview_out(session: InterviewSession, include_turns: bool = True) -> dict:
     scored = [turn["score"] for turn in session.turns if isinstance(turn.get("score"), int)]
     result = {
@@ -394,6 +409,16 @@ def interview_out(session: InterviewSession, include_turns: bool = True) -> dict
     if include_turns:
         result["turns"] = session.turns
     return result
+
+
+def roadmap_steps(role: str, missing_skills: list[str]) -> list[dict]:
+    focus = ", ".join(missing_skills) if missing_skills else "the skills already present in your profile"
+    return [
+        {"id": "learn", "week": "Week 1", "title": "Learn the highest-priority skills", "description": f"Start with {focus}. Pick one trusted course or guide for each gap and write down the core ideas.", "deliverable": "A short set of learning notes and a list of questions to explore."},
+        {"id": "practice", "week": "Week 2", "title": "Practice with focused exercises", "description": f"Apply {focus} in small exercises. Keep each exercise short and increase the difficulty after you can explain your approach.", "deliverable": "Three completed exercises with a note on what you learned."},
+        {"id": "project", "week": "Week 3", "title": f"Build a {role.lower()} project", "description": f"Create a small project that demonstrates {focus}. Include a clear goal, your decisions, and how you checked the result.", "deliverable": "A portfolio-ready project with a README or case study."},
+        {"id": "present", "week": "Week 4", "title": "Show the evidence", "description": "Update your resume with the project, prepare a concise story about the challenge and result, and practice explaining your decisions aloud.", "deliverable": "One resume update and a practiced two-minute project explanation."},
+    ]
 
 
 def call_interview_model(client, model: str, instructions: str, prompt: str) -> str:
@@ -554,3 +579,40 @@ def skill_gap(user: Annotated[User, Depends(get_current_user)], db: Annotated[Se
     return {"target_role": target_role, "required_skills": required, "user_skills": skills,
             "matched_skills": matched, "missing_skills": [skill for skill in required if skill not in skills],
             "match_percent": round(len(matched) / len(required) * 100) if required and resume else None}
+
+
+@app.get("/api/career/roadmap")
+def get_career_roadmap(user: Annotated[User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
+    role = user.target_role
+    if not role or role not in ROLES:
+        return {"target_role": None, "required_skills": [], "user_skills": [], "missing_skills": [], "completion_percent": 0, "steps": []}
+    resume = db.scalar(select(Resume).where(Resume.user_id == user.id).order_by(Resume.uploaded_at.desc()))
+    user_skills = resume.skills if resume else []
+    required = ROLES[role]
+    missing = [skill for skill in required if skill not in user_skills]
+    progress_rows = db.scalars(select(RoadmapProgress).where(RoadmapProgress.user_id == user.id, RoadmapProgress.role == role)).all()
+    completed_by_id = {item.step_id: item.completed for item in progress_rows}
+    steps = [{**step, "completed": completed_by_id.get(step["id"], False)} for step in roadmap_steps(role, missing)]
+    completion_percent = round(sum(step["completed"] for step in steps) / len(steps) * 100)
+    return {"target_role": role, "required_skills": required, "user_skills": user_skills,
+            "missing_skills": missing, "completion_percent": completion_percent, "steps": steps}
+
+
+@app.put("/api/career/roadmap/{step_id}")
+def update_career_roadmap_step(step_id: str, payload: RoadmapStepUpdate, user: Annotated[User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
+    valid_steps = {step["id"] for step in roadmap_steps("role", [])}
+    if step_id not in valid_steps:
+        raise HTTPException(status_code=404, detail="Roadmap step not found.")
+    role = user.target_role
+    if not role or role not in ROLES:
+        raise HTTPException(status_code=409, detail="Choose a target role before updating roadmap progress.")
+    progress = db.scalar(select(RoadmapProgress).where(RoadmapProgress.user_id == user.id,
+                                                       RoadmapProgress.role == role,
+                                                       RoadmapProgress.step_id == step_id))
+    if progress is None:
+        progress = RoadmapProgress(user_id=user.id, role=role, step_id=step_id, completed=payload.completed)
+        db.add(progress)
+    else:
+        progress.completed = payload.completed
+    db.commit()
+    return get_career_roadmap(user, db)

@@ -101,6 +101,9 @@ function Dashboard({ user, onLogout }) {
   const [interviewFeedback, setInterviewFeedback] = useState(null)
   const [interviewBusy, setInterviewBusy] = useState(false)
   const [interviewError, setInterviewError] = useState('')
+  const [roadmapData, setRoadmapData] = useState(null)
+  const [roadmapBusy, setRoadmapBusy] = useState(false)
+  const [roadmapError, setRoadmapError] = useState('')
   const fileRef = useRef(null)
   const firstName = user?.name || 'there'
 
@@ -122,6 +125,14 @@ function Dashboard({ user, onLogout }) {
     if (section !== 'interview') return
     apiRequest('/api/interviews').then(result => setInterviewHistory(result.interviews || []))
       .catch(error => setInterviewError(error.message || 'Could not load interview history.'))
+  }, [section])
+
+  useEffect(() => {
+    if (section !== 'roadmap') return
+    setRoadmapBusy(true); setRoadmapError('')
+    apiRequest('/api/career/roadmap').then(setRoadmapData)
+      .catch(error => setRoadmapError(error.message || 'Could not load your career roadmap.'))
+      .finally(() => setRoadmapBusy(false))
   }, [section])
 
   async function addResume(file) {
@@ -200,6 +211,23 @@ function Dashboard({ user, onLogout }) {
     finally { setInterviewBusy(false) }
   }
 
+  async function chooseRoadmapRole(event) {
+    const role = event.target.value
+    setTargetRole(role); setInterviewRole(role); setRoadmapData(null); setRoadmapError(''); setRoadmapBusy(true)
+    try {
+      await apiRequest('/api/profile', { method: 'PATCH', body: JSON.stringify({ target_role: role || null }) })
+      setRoadmapData(await apiRequest('/api/career/roadmap'))
+    } catch (error) { setRoadmapError(error.message || 'Could not save this target role.') }
+    finally { setRoadmapBusy(false) }
+  }
+
+  async function updateRoadmapStep(stepId, completed) {
+    setRoadmapError(''); setRoadmapBusy(true)
+    try { setRoadmapData(await apiRequest(`/api/career/roadmap/${stepId}`, { method: 'PUT', body: JSON.stringify({ completed }) })) }
+    catch (error) { setRoadmapError(error.message || 'Could not save roadmap progress.') }
+    finally { setRoadmapBusy(false) }
+  }
+
   const title = navItems.find(item => item.id === section)?.label || 'Overview'
   const requiredSkills = roles[targetRole] || []
   const matchingSkills = requiredSkills.filter(skill => skills.includes(skill))
@@ -233,6 +261,14 @@ function Dashboard({ user, onLogout }) {
         <div className="page-heading"><div className="eyebrow"><span className="eyebrow-dot" /> CAREER PROFILE</div><h1>Skill gap</h1><p>Compare skills in your resume with the skills commonly used in your target role.</p></div>
         <section className="panel role-select-panel"><div className="panel-heading"><div><h2>Target role</h2><p>Choose a role to see required skills and your current matches.</p></div><span className="panel-target-icon"><BriefcaseBusiness size={18} /></span></div><label className="role-input-label" htmlFor="gap-role">TARGET ROLE</label><select id="gap-role" className="role-input" value={targetRole} onChange={updateRole}><option value="">Choose a target role</option>{Object.keys(roles).map(role => <option key={role}>{role}</option>)}</select></section>
         {!targetRole ? <div className="skill-empty gap-empty"><span className="skill-empty-icon"><Target size={20} /></span><span><strong>Choose your target role</strong><small>We’ll compare its required skills against your resume.</small></span></div> : <><div className="gap-summary"><span className="gap-score">{readiness === null ? '—' : readiness}<small>{readiness === null ? '' : '%'}</small></span><span><strong>{resume ? `${matchingSkills.length} of ${requiredSkills.length} skills matched` : 'Upload a resume to see your matches'}</strong><small>{!resume ? `Your resume will be compared with ${targetRole} skills.` : missingSkills.length ? `${missingSkills.length} skills to build toward ${targetRole}` : `Your resume matches all listed skills for ${targetRole}`}</small></span></div><div className="gap-columns"><section className="panel gap-list"><div className="panel-heading"><div><h2>Your skills</h2><p>{skills.length} identified from resume</p></div><span className="gap-count good">{matchingSkills.length}</span></div>{skills.length ? <div className="gap-skill-list">{skills.map(skill => <div className="gap-skill" key={skill}><span className="gap-skill-icon present"><Check size={14} /></span><span>{skill}</span>{requiredSkills.includes(skill) && <small>Required</small>}</div>)}</div> : <div className="skill-empty"><span className="skill-empty-icon"><FileText size={19} /></span><span><strong>{resume ? 'No skills identified' : 'Add your resume'}</strong><small>{resume ? 'Try a text-based PDF with skills listed.' : 'Upload one to identify your existing skills.'}</small></span></div>}</section><section className="panel gap-list"><div className="panel-heading"><div><h2>Required skills</h2><p>Common skills for {targetRole}</p></div><span className="gap-count">{resume ? missingSkills.length : requiredSkills.length}</span></div><div className="gap-skill-list">{requiredSkills.map(skill => <div className="gap-skill" key={skill}><span className={skills.includes(skill) ? 'gap-skill-icon present' : 'gap-skill-icon missing'}>{skills.includes(skill) ? <Check size={14} /> : <Plus size={14} />}</span><span>{skill}</span><small>{skills.includes(skill) ? 'In your resume' : resume ? 'Skill to build' : 'Compare after upload'}</small></div>)}</div></section></div><p className="analysis-method-note">Skill comparisons use a starter list and keyword matching. They are guidance, not a hiring score.</p></>}
+      </> : section === 'roadmap' ? <>
+        <div className="page-heading"><div className="eyebrow"><span className="eyebrow-dot" /> A PLAN FOR YOUR NEXT ROLE</div><h1>Career roadmap</h1><p>Turn your current skills into a practical four-week plan for your target role.</p></div>
+        <section className="panel roadmap-overview"><div className="panel-heading"><div><h2>Your target role</h2><p>Choose a role to build a personalized plan from your resume skills.</p></div><span className="panel-target-icon"><BriefcaseBusiness size={18} /></span></div><select id="roadmap-role" className="role-input roadmap-role-select" value={targetRole} onChange={chooseRoadmapRole}><option value="">Choose a target role</option>{Object.keys(roles).map(role => <option key={role}>{role}</option>)}</select>
+          {roadmapData?.target_role && <><div className="roadmap-progress-heading"><span>{roadmapData.completion_percent}% complete</span><span>{roadmapData.steps.filter(step => step.completed).length} of {roadmapData.steps.length} milestones</span></div><div className="roadmap-progress-track"><span style={{ width: `${roadmapData.completion_percent}%` }} /></div><div className="roadmap-skill-groups"><div><strong>Skills you have</strong><div className="skill-chip-row">{roadmapData.user_skills.length ? roadmapData.user_skills.map(skill => <span className="sample-chip" key={skill}><Check size={12} /> {skill}</span>) : <small>Upload a resume to compare your skills.</small>}</div></div><div><strong>Skills to build</strong><div className="skill-chip-row">{roadmapData.missing_skills.map(skill => <span className="roadmap-gap-chip" key={skill}><Plus size={12} /> {skill}</span>)}{!roadmapData.missing_skills.length && <small>Your listed skills already match this role’s starter profile.</small>}</div></div></div></>}
+        </section>
+        {roadmapBusy && <div className="roadmap-loading"><span className="loader" /> Saving or loading your roadmap…</div>}
+        {roadmapError && <p className="upload-error" role="alert">{roadmapError}</p>}
+        {!roadmapData?.target_role ? <div className="skill-empty roadmap-empty"><span className="skill-empty-icon"><Target size={20} /></span><span><strong>Choose your target role above</strong><small>Your plan will adapt to the skills in your uploaded resume. You can start without a resume too.</small></span></div> : <div className="roadmap-steps">{roadmapData.steps.map((step, index) => <article className={step.completed ? 'roadmap-step completed' : 'roadmap-step'} key={step.id}><div className="roadmap-step-rail"><span>{step.completed ? <Check size={15} /> : index + 1}</span>{index < roadmapData.steps.length - 1 && <i />}</div><div className="roadmap-step-card"><div className="roadmap-step-heading"><span>{step.week}</span><label><input type="checkbox" checked={step.completed} disabled={roadmapBusy} onChange={event => void updateRoadmapStep(step.id, event.target.checked)} /> Mark complete</label></div><h2>{step.title}</h2><p>{step.description}</p><div className="roadmap-deliverable"><strong>Deliverable</strong><span>{step.deliverable}</span></div></div></article>)}</div>}
       </> : section === 'interview' ? <>
         <div className="page-heading"><div className="eyebrow"><span className="eyebrow-dot" /> PRACTICE WITH PURPOSE</div><h1>AI interview practice</h1><p>Answer realistic questions for your target role and get feedback on clarity, relevance, and evidence.</p></div>
         {!interviewSession || interviewSession.status === 'completed' ? <section className="panel interview-setup"><div className="panel-heading"><div><h2>{interviewSession?.status === 'completed' ? 'Interview complete' : 'Set up a practice interview'}</h2><p>{interviewSession?.status === 'completed' ? `Your average score was ${interviewSession.average_score ?? '—'} out of 100.` : 'Choose a role and difficulty. Your answers and feedback are saved to your account.'}</p></div><span className="panel-target-icon"><BrainCircuit size={18} /></span></div>
